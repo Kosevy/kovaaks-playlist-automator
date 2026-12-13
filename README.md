@@ -72,16 +72,17 @@ KPA/
 │   └── playlist_service.py   # Continuous score computation, fallback logic & JSON generation
 ├── ui/
 │   ├── __init__.py
-│   ├── app.py                # Main Tabbed CustomTkinter UI orchestrator
-│   ├── overlay.py            # Non-intrusive Win32 Topmost & No-Activate Overlays
-│   └── tabs/                 # Modular UI tab components
+│   ├── app.py                # Main Sidebar App Shell & orchestrator (Obsidian Telemetry)
+│   ├── overlay.py            # Non-intrusive Win32 Topmost & No-Activate Tactical HUD Overlays
+│   ├── theme.py              # Design tokens, Segoe UI / Consolas fonts & widget helpers
+│   └── tabs/                 # Modular UI view components
 │       ├── __init__.py
-│       ├── generator_tab.py  # Playlist generator form and output console
-│       ├── monitor_tab.py    # Real-time game status, active session card & live feed
-│       └── settings_tab.py   # Canonical settings, HUD preferences & overlay tests
+│       ├── generator_tab.py  # Playlist generator form, 5-scenario weakness table & log
+│       ├── monitor_tab.py    # Real-time game status, discrete rep pips & live feed
+│       └── settings_tab.py   # Scrollable settings, HUD preferences & overlay preview
 ├── tests/
 │   ├── __init__.py
-│   ├── test_core_logic.py        # Isolated core logic test suite (sanitizer, rankup, sens math, sys.frozen)
+│   ├── test_core_logic.py        # Isolated core logic test suite (sanitizer, rankup, sens math, sys.frozen, PE version)
 │   ├── test_benchmark_tracker.py # Unit tests for benchmark progress and highscore evaluation
 │   ├── test_game_monitor.py      # Unit tests for log parsing and transition triggers
 │   ├── test_kovaaks_detector.py  # Unit tests for paths, DPI, and sensitivity math
@@ -91,7 +92,8 @@ KPA/
 ├── .github/
 │   └── workflows/
 │       ├── tests.yml             # Ubuntu CI test workflow
-│       └── release.yml           # Automated Windows portable build & GitHub release workflow
+│       └── release.yml           # Automated Windows portable (--onedir) build & Release workflow
+├── version_info.txt          # Windows PE version metadata for PyInstaller builds
 ├── requirements.txt
 ├── main.py                   # Application entry point
 └── README.md
@@ -101,12 +103,15 @@ KPA/
 
 ## Installation & Download
 
-### Option 1: Standalone Portable Binary (Recommended for Windows)
+### Option 1: Standalone Portable Package (Recommended for Windows)
 
 No Python installation or command-line setup is required:
+
 1. Go to the [Releases](https://github.com/Kosevy/kovaaks-playlist-automator/releases) tab.
-2. Download the latest `KPA-Windows-x64.exe`.
-3. Move the `.exe` to any folder of your choice and double-click to run. Your settings (`config.json`) and cache (`.benchmarks_cache.json`) will be created automatically in that same folder.
+2. Download `KPA-Windows-x64-portable.zip` (and optionally verify its checksum with `SHA256SUMS.txt`).
+3. Extract the `KPA-Windows-x64` folder anywhere on your PC and double-click `KPA-Windows-x64.exe` inside it. Your settings (`config.json`) and cache (`.benchmarks_cache.json`) are saved cleanly in that same folder.
+
+> Distributed as a PyInstaller `--onedir` portable folder with Windows PE metadata for faster startup and to avoid runtime temp-unpacker false positives in Windows Defender.
 
 ### Option 2: Run from Source (Developers)
 

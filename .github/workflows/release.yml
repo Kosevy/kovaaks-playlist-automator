@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
 
 permissions:
   contents: write
@@ -28,22 +28,28 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Verify compilation (compileall)
+      - name: Verify compilation (py_compile)
+        shell: bash
         run: |
-          python -m compileall -q main.py core ui tests
+          python -m py_compile main.py core/*.py ui/*.py ui/tabs/*.py tests/*.py
 
       - name: Run Core Logic Unit Tests Gate
         run: |
           python -m unittest tests/test_core_logic.py -v
 
-      - name: Build portable Windows executable with PyInstaller
+      - name: Build portable Windows package (--onedir) with PyInstaller
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --collect-all customtkinter --name "KPA-Windows-x64" main.py
+          pyinstaller --noconfirm --clean --onedir --windowed --collect-all customtkinter --version-file version_info.txt --name "KPA-Windows-x64" main.py
+          Compress-Archive -Path "dist/KPA-Windows-x64" -DestinationPath "dist/KPA-Windows-x64-portable.zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/KPA-Windows-x64-portable.zip").Hash.ToLower()
+          "$hash  KPA-Windows-x64-portable.zip" | Out-File -Encoding ascii "dist/SHA256SUMS.txt"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/KPA-Windows-x64.exe
+          files: |
+            dist/KPA-Windows-x64-portable.zip
+            dist/SHA256SUMS.txt
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

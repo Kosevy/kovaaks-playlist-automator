@@ -278,6 +278,15 @@ class TestCoreLogic(unittest.TestCase):
                 frozen_base_dir = get_app_base_dir()
                 self.assertEqual(frozen_base_dir, expected_dir)
 
+    def test_version_info_syntax(self):
+        """7. Validación sintáctica de version_info.txt para empaquetado PyInstaller."""
+        version_path = os.path.join(get_app_base_dir(), "version_info.txt")
+        self.assertTrue(os.path.isfile(version_path), "version_info.txt must exist at project root")
+        with open(version_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        compile(content, "version_info.txt", "eval")
+        self.assertIn("KPA-Windows-x64.exe", content)
+
 
 if __name__ == "__main__":
     unittest.main()

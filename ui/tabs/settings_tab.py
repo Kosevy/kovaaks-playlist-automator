@@ -1,19 +1,28 @@
 from typing import Optional, Callable, Dict, Any, List
 import customtkinter as ctk
+
 from core.i18n import t, get_i18n
+from ui.theme import (
+    COLORS,
+    RADII,
+    ui_font,
+    mono_font,
+    create_divider,
+    bind_focus_ring,
+)
 
 
 class SettingsTab(ctk.CTkFrame):
     """
-    Pestaña de Ajustes y Personalización de KPA.
-    Gestiona las preferencias de idioma, copiado de sensibilidad,
-    comportamiento de overlays (cierre, esquinas, monitores) y botones de prueba.
-    Garantiza que get_values() siempre devuelva claves canónicas.
+    Vista de Ajustes y Superposiciones (Scrollable).
+    Agrupa preferencias de sensibilidad/portapapeles, posicionamiento HUD
+    y vista previa en vivo en superficies limpias sin recortes verticales.
+    Garantiza que get_values() devuelva exclusivamente claves canónicas.
     """
 
     def __init__(
         self,
-        parent: ctk.CTkFrame,
+        parent: ctk.CTkBaseClass,
         monitor_names: Optional[List[str]] = None,
         on_language_changed: Optional[Callable[[str], None]] = None,
         on_reset_pos_clicked: Optional[Callable[[], None]] = None,
@@ -29,237 +38,358 @@ class SettingsTab(ctk.CTkFrame):
         self.on_test_sens_clicked = on_test_sens_clicked
         self.on_test_highscore_clicked = on_test_highscore_clicked
 
-        self.grid_columnconfigure(0, weight=1)
-
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Tarjeta Principal de Ajustes
-        settings_frame = ctk.CTkFrame(
+        # Contenedor desplazable para evitar cualquier recorte a 800x620 o DPI 125-150%
+        self.scroll_frame = ctk.CTkScrollableFrame(
             self,
-            corner_radius=10,
-            fg_color="#181926",
+            fg_color="transparent",
+            corner_radius=0,
+            scrollbar_button_color=COLORS["border_control"],
+            scrollbar_button_hover_color=COLORS["bg_hover"],
+        )
+        self.scroll_frame.pack(fill="both", expand=True)
+        self.scroll_frame.grid_columnconfigure(0, weight=1)
+
+        self.lbl_view_title = ctk.CTkLabel(
+            self.scroll_frame,
+            text=t("settings.view_title"),
+            font=ui_font(18, "bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w",
+        )
+        self.lbl_view_title.grid(row=0, column=0, pady=(0, 12), sticky="w")
+
+        # --- SUPERFICIE 1: Sensibilidad y Portapapeles ---
+        clip_surface = ctk.CTkFrame(
+            self.scroll_frame,
+            corner_radius=RADII["surface"],
+            fg_color=COLORS["bg_surface"],
             border_width=1,
-            border_color="#2A2E3D"
+            border_color=COLORS["border_subtle"],
         )
-        settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
-        settings_frame.grid_columnconfigure(1, weight=1)
+        clip_surface.grid(row=1, column=0, padx=(0, 4), pady=(0, 12), sticky="ew")
+        clip_surface.grid_columnconfigure(1, weight=1)
 
-        row = 0
+        self.lbl_sec_clipboard = ctk.CTkLabel(
+            clip_surface,
+            text=t("settings.section_clipboard"),
+            font=ui_font(13, "bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w",
+        )
+        self.lbl_sec_clipboard.grid(row=0, column=0, columnspan=2, padx=16, pady=(12, 8), sticky="w")
 
-        # Selector de Idioma Formal
+        d1 = create_divider(clip_surface, pack=False)
+        d1.grid(row=1, column=0, columnspan=2, sticky="ew")
+
+        # Idioma
         self.lbl_lang = ctk.CTkLabel(
-            settings_frame,
+            clip_surface,
             text=t("settings.language_label"),
-            font=ctk.CTkFont(weight="bold")
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_secondary"],
         )
-        self.lbl_lang.grid(row=row, column=0, padx=(20, 10), pady=(15, 8), sticky="w")
+        self.lbl_lang.grid(row=2, column=0, padx=(16, 12), pady=(12, 8), sticky="w")
 
         self.menu_language = ctk.CTkOptionMenu(
-            settings_frame,
+            clip_surface,
             values=["Español (ES)", "English (EN)"],
-            command=self._handle_lang_changed
+            width=180,
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            button_color=COLORS["bg_hover"],
+            button_hover_color=COLORS["border_control"],
+            dropdown_fg_color=COLORS["bg_surface"],
+            dropdown_hover_color=COLORS["bg_hover"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12),
+            command=self._handle_lang_changed,
         )
-        self.menu_language.grid(row=row, column=1, padx=(0, 20), pady=(15, 8), sticky="w")
-        row += 1
-
-        # Auto-copiar al portapapeles
-        self.switch_auto_copy = ctk.CTkSwitch(
-            settings_frame,
-            text=t("settings.auto_copy_switch"),
-            font=ctk.CTkFont(weight="bold")
-        )
-        self.switch_auto_copy.grid(row=row, column=0, columnspan=2, padx=20, pady=8, sticky="w")
-        row += 1
+        self.menu_language.grid(row=2, column=1, padx=(0, 16), pady=(12, 8), sticky="w")
 
         # Formato preferido al copiar
         self.lbl_format = ctk.CTkLabel(
-            settings_frame,
+            clip_surface,
             text=t("settings.copy_format_label"),
-            font=ctk.CTkFont(weight="bold")
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_secondary"],
         )
-        self.lbl_format.grid(row=row, column=0, padx=(20, 10), pady=8, sticky="w")
+        self.lbl_format.grid(row=3, column=0, padx=(16, 12), pady=8, sticky="w")
 
         self.segmented_copy_format = ctk.CTkSegmentedButton(
-            settings_frame,
-            values=[t("settings.format_cm360"), t("settings.format_ingame")]
+            clip_surface,
+            values=[t("settings.format_cm360"), t("settings.format_ingame")],
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_input"],
+            selected_color=COLORS["accent_segment"],
+            selected_hover_color=COLORS["accent_segment_hover"],
+            unselected_color=COLORS["bg_input"],
+            unselected_hover_color=COLORS["bg_hover"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
         )
-        self.segmented_copy_format.grid(row=row, column=1, padx=(0, 20), pady=8, sticky="w")
-        row += 1
+        self.segmented_copy_format.grid(row=3, column=1, padx=(0, 16), pady=8, sticky="w")
 
-        # Notificar cambio anticipado
+        # Switches de comportamiento
+        self.switch_auto_copy = ctk.CTkSwitch(
+            clip_surface,
+            text=t("settings.auto_copy_switch"),
+            font=ui_font(12),
+            text_color=COLORS["text_primary"],
+            progress_color=COLORS["accent"],
+            button_color=COLORS["text_primary"],
+            fg_color=COLORS["border_control"],
+        )
+        self.switch_auto_copy.grid(row=4, column=0, columnspan=2, padx=16, pady=8, sticky="w")
+
         self.switch_early_notify = ctk.CTkSwitch(
-            settings_frame,
+            clip_surface,
             text=t("settings.early_notify_switch"),
-            font=ctk.CTkFont(weight="bold")
+            font=ui_font(12),
+            text_color=COLORS["text_primary"],
+            progress_color=COLORS["accent"],
+            button_color=COLORS["text_primary"],
+            fg_color=COLORS["border_control"],
         )
-        self.switch_early_notify.grid(row=row, column=0, columnspan=2, padx=20, pady=8, sticky="w")
-        row += 1
+        self.switch_early_notify.grid(row=5, column=0, columnspan=2, padx=16, pady=(8, 14), sticky="w")
 
-        # Auto-cierre de overlays
-        self.switch_auto_close = ctk.CTkSwitch(
-            settings_frame,
-            text=t("settings.auto_close_switch"),
-            font=ctk.CTkFont(weight="bold"),
-            command=self._on_auto_close_toggle
+        # --- SUPERFICIE 2: Posicionamiento y Temporizador HUD ---
+        hud_surface = ctk.CTkFrame(
+            self.scroll_frame,
+            corner_radius=RADII["surface"],
+            fg_color=COLORS["bg_surface"],
+            border_width=1,
+            border_color=COLORS["border_subtle"],
         )
-        self.switch_auto_close.grid(row=row, column=0, columnspan=2, padx=20, pady=8, sticky="w")
-        row += 1
+        hud_surface.grid(row=2, column=0, padx=(0, 4), pady=(0, 12), sticky="ew")
+        hud_surface.grid_columnconfigure(0, weight=1, uniform="hud_cols")
+        hud_surface.grid_columnconfigure(1, weight=1, uniform="hud_cols")
 
-        # Duración de auto-cierre
-        self.lbl_secs = ctk.CTkLabel(
-            settings_frame,
-            text=t("settings.auto_close_secs_label"),
-            font=ctk.CTkFont(weight="bold")
+        self.lbl_sec_overlay = ctk.CTkLabel(
+            hud_surface,
+            text=t("settings.section_overlay"),
+            font=ui_font(13, "bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w",
         )
-        self.lbl_secs.grid(row=row, column=0, padx=(20, 10), pady=8, sticky="w")
+        self.lbl_sec_overlay.grid(row=0, column=0, columnspan=2, padx=16, pady=(12, 8), sticky="w")
 
-        self.entry_auto_close_sec = ctk.CTkEntry(
-            settings_frame,
-            width=70,
-            placeholder_text="8"
-        )
-        self.entry_auto_close_sec.grid(row=row, column=1, padx=(0, 20), pady=8, sticky="w")
-        row += 1
+        d2 = create_divider(hud_surface, pack=False)
+        d2.grid(row=1, column=0, columnspan=2, sticky="ew")
 
-        # Selección de Pantalla / Monitor para Overlays
+        # Monitor y Esquina en 2 columnas
         self.lbl_monitor = ctk.CTkLabel(
-            settings_frame,
+            hud_surface,
             text=t("settings.monitor_select_label"),
-            font=ctk.CTkFont(weight="bold")
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_secondary"],
+            anchor="w",
         )
-        self.lbl_monitor.grid(row=row, column=0, padx=(20, 10), pady=8, sticky="w")
+        self.lbl_monitor.grid(row=2, column=0, padx=(16, 8), pady=(12, 4), sticky="w")
+
+        self.lbl_corner = ctk.CTkLabel(
+            hud_surface,
+            text=t("settings.corner_label"),
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_secondary"],
+            anchor="w",
+        )
+        self.lbl_corner.grid(row=2, column=1, padx=(8, 16), pady=(12, 4), sticky="w")
 
         self.menu_monitor = ctk.CTkOptionMenu(
-            settings_frame,
+            hud_surface,
             values=self.monitor_names,
-            width=220
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            button_color=COLORS["bg_hover"],
+            button_hover_color=COLORS["border_control"],
+            dropdown_fg_color=COLORS["bg_surface"],
+            dropdown_hover_color=COLORS["bg_hover"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12),
         )
-        self.menu_monitor.grid(row=row, column=1, padx=(0, 20), pady=8, sticky="w")
-        row += 1
-
-        # Esquina de posicionamiento
-        self.lbl_corner = ctk.CTkLabel(
-            settings_frame,
-            text=t("settings.corner_label"),
-            font=ctk.CTkFont(weight="bold")
-        )
-        self.lbl_corner.grid(row=row, column=0, padx=(20, 10), pady=8, sticky="w")
+        self.menu_monitor.grid(row=3, column=0, padx=(16, 8), pady=(0, 10), sticky="ew")
 
         self.menu_corner = ctk.CTkOptionMenu(
-            settings_frame,
+            hud_surface,
             values=[
                 t("settings.corner_top_right"),
                 t("settings.corner_top_left"),
                 t("settings.corner_bottom_right"),
-                t("settings.corner_bottom_left")
-            ]
+                t("settings.corner_bottom_left"),
+            ],
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            button_color=COLORS["bg_hover"],
+            button_hover_color=COLORS["border_control"],
+            dropdown_fg_color=COLORS["bg_surface"],
+            dropdown_hover_color=COLORS["bg_hover"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12),
         )
-        self.menu_corner.grid(row=row, column=1, padx=(0, 20), pady=8, sticky="w")
-        row += 1
+        self.menu_corner.grid(row=3, column=1, padx=(8, 16), pady=(0, 10), sticky="ew")
 
-        # Recordar posición personalizada al arrastrar
+        # Auto-cierre + segundos
+        self.switch_auto_close = ctk.CTkSwitch(
+            hud_surface,
+            text=t("settings.auto_close_switch"),
+            font=ui_font(12),
+            text_color=COLORS["text_primary"],
+            progress_color=COLORS["accent"],
+            button_color=COLORS["text_primary"],
+            fg_color=COLORS["border_control"],
+            command=self._on_auto_close_toggle,
+        )
+        self.switch_auto_close.grid(row=4, column=0, columnspan=2, padx=16, pady=8, sticky="w")
+
+        secs_row = ctk.CTkFrame(hud_surface, fg_color="transparent")
+        secs_row.grid(row=5, column=0, columnspan=2, padx=16, pady=6, sticky="w")
+
+        self.lbl_secs = ctk.CTkLabel(
+            secs_row,
+            text=t("settings.auto_close_secs_label"),
+            font=ui_font(12),
+            text_color=COLORS["text_secondary"],
+        )
+        self.lbl_secs.pack(side="left", padx=(0, 12))
+
+        self.entry_auto_close_sec = ctk.CTkEntry(
+            secs_row,
+            width=64,
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_input"],
+            border_width=1,
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            placeholder_text="8",
+            font=mono_font(12, "bold"),
+        )
+        self.entry_auto_close_sec.pack(side="left")
+        bind_focus_ring(self.entry_auto_close_sec)
+
+        # Recordar arrastre + Restablecer
         self.switch_remember_drag = ctk.CTkSwitch(
-            settings_frame,
+            hud_surface,
             text=t("settings.remember_drag_switch"),
-            font=ctk.CTkFont(weight="bold")
+            font=ui_font(12),
+            text_color=COLORS["text_primary"],
+            progress_color=COLORS["accent"],
+            button_color=COLORS["text_primary"],
+            fg_color=COLORS["border_control"],
         )
-        self.switch_remember_drag.grid(row=row, column=0, columnspan=2, padx=20, pady=8, sticky="w")
-        row += 1
+        self.switch_remember_drag.grid(row=6, column=0, columnspan=2, padx=16, pady=8, sticky="w")
 
-        # Botón para restablecer posición personalizada
-        reset_box = ctk.CTkFrame(settings_frame, fg_color="transparent")
-        reset_box.grid(row=row, column=0, columnspan=2, padx=20, pady=6, sticky="w")
+        reset_box = ctk.CTkFrame(hud_surface, fg_color="transparent")
+        reset_box.grid(row=7, column=0, columnspan=2, padx=16, pady=(6, 12), sticky="w")
 
         self.btn_reset_pos = ctk.CTkButton(
             reset_box,
             text=t("settings.btn_reset_pos"),
-            width=170,
-            height=28,
-            corner_radius=6,
-            fg_color="#24283B",
-            hover_color="#3B4261",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._handle_reset_pos
+            width=165,
+            height=30,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            hover_color=COLORS["bg_hover"],
+            border_width=1,
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
+            cursor="hand2",
+            command=self._handle_reset_pos,
         )
         self.btn_reset_pos.pack(side="left", padx=(0, 12))
 
         self.lbl_reset_status = ctk.CTkLabel(
             reset_box,
             text="",
-            font=ctk.CTkFont(size=11),
-            text_color="#9ECE6A"
+            font=ui_font(11, "bold"),
+            text_color=COLORS["success"],
         )
         self.lbl_reset_status.pack(side="left")
-        row += 1
 
-        # Sugerencias y Tips de Display (better-ui)
-        tips_frame = ctk.CTkFrame(
-            settings_frame,
-            corner_radius=8,
-            fg_color="#1F2335",
-            border_width=1,
-            border_color="#292E42"
-        )
-        tips_frame.grid(row=row, column=0, columnspan=2, padx=20, pady=(10, 15), sticky="ew")
+        d3 = create_divider(hud_surface, pack=False)
+        d3.grid(row=8, column=0, columnspan=2, sticky="ew")
 
+        # Notas operativas directas (sin tarjeta anidada ni emojis)
         self.lbl_drag_hint = ctk.CTkLabel(
-            tips_frame,
+            hud_surface,
             text=t("settings.drag_hint"),
-            font=ctk.CTkFont(size=11),
-            text_color="#7AA2F7",
-            wraplength=680,
-            justify="left"
+            font=ui_font(11),
+            text_color=COLORS["text_muted"],
+            wraplength=580,
+            justify="left",
+            anchor="w",
         )
-        self.lbl_drag_hint.pack(anchor="w", padx=12, pady=(8, 4))
+        self.lbl_drag_hint.grid(row=9, column=0, columnspan=2, padx=16, pady=(10, 4), sticky="w")
 
         self.lbl_fullscreen_tip = ctk.CTkLabel(
-            tips_frame,
+            hud_surface,
             text=t("settings.fullscreen_tip"),
-            font=ctk.CTkFont(size=11),
-            text_color="#9AA5CE",
-            wraplength=680,
-            justify="left"
+            font=ui_font(11),
+            text_color=COLORS["text_muted"],
+            wraplength=580,
+            justify="left",
+            anchor="w",
         )
-        self.lbl_fullscreen_tip.pack(anchor="w", padx=12, pady=(0, 8))
-        row += 1
+        self.lbl_fullscreen_tip.grid(row=10, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="w")
 
-        # 2. Tarjeta de Pruebas de Overlays
-        test_frame = ctk.CTkFrame(
-            self,
-            corner_radius=10,
-            fg_color="#181926",
+        # --- SUPERFICIE 3: Vista Previa en Vivo ---
+        test_surface = ctk.CTkFrame(
+            self.scroll_frame,
+            corner_radius=RADII["surface"],
+            fg_color=COLORS["bg_surface"],
             border_width=1,
-            border_color="#2A2E3D"
+            border_color=COLORS["border_subtle"],
         )
-        test_frame.grid(row=1, column=0, padx=10, pady=8, sticky="ew")
+        test_surface.grid(row=3, column=0, padx=(0, 4), pady=(0, 8), sticky="ew")
+        test_surface.grid_columnconfigure(0, weight=1)
 
         self.lbl_test_title = ctk.CTkLabel(
-            test_frame,
+            test_surface,
             text=t("settings.test_section_title"),
-            font=ctk.CTkFont(size=13, weight="bold")
+            font=ui_font(13, "bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w",
         )
-        self.lbl_test_title.pack(anchor="w", padx=15, pady=(12, 4))
+        self.lbl_test_title.grid(row=0, column=0, padx=16, pady=(12, 8), sticky="w")
+
+        d4 = create_divider(test_surface, pack=False)
+        d4.grid(row=1, column=0, sticky="ew")
 
         self.lbl_test_desc = ctk.CTkLabel(
-            test_frame,
+            test_surface,
             text=t("settings.test_section_desc"),
-            font=ctk.CTkFont(size=11),
-            text_color="#7982A9"
+            font=ui_font(12),
+            text_color=COLORS["text_muted"],
+            wraplength=580,
+            justify="left",
+            anchor="w",
         )
-        self.lbl_test_desc.pack(anchor="w", padx=15, pady=(0, 10))
+        self.lbl_test_desc.grid(row=2, column=0, padx=16, pady=(10, 10), sticky="w")
 
-        btn_test_box = ctk.CTkFrame(test_frame, fg_color="transparent")
-        btn_test_box.pack(fill="x", padx=15, pady=(0, 14))
+        btn_test_box = ctk.CTkFrame(test_surface, fg_color="transparent")
+        btn_test_box.grid(row=3, column=0, padx=16, pady=(0, 14), sticky="w")
 
         self.btn_test_sens = ctk.CTkButton(
             btn_test_box,
             text=t("settings.test_sens_btn"),
             height=34,
-            corner_radius=6,
-            fg_color="#24283B",
-            hover_color="#3B4261",
-            command=self._handle_test_sens
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            hover_color=COLORS["bg_hover"],
+            border_width=1,
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
+            cursor="hand2",
+            command=self._handle_test_sens,
         )
         self.btn_test_sens.pack(side="left", padx=(0, 10))
 
@@ -267,10 +397,15 @@ class SettingsTab(ctk.CTkFrame):
             btn_test_box,
             text=t("settings.test_high_btn"),
             height=34,
-            corner_radius=6,
-            fg_color="#24283B",
-            hover_color="#3B4261",
-            command=self._handle_test_highscore
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            hover_color=COLORS["bg_hover"],
+            border_width=1,
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
+            cursor="hand2",
+            command=self._handle_test_highscore,
         )
         self.btn_test_high.pack(side="left")
 
@@ -317,14 +452,11 @@ class SettingsTab(ctk.CTkFrame):
         return 0
 
     def get_values(self) -> Dict[str, Any]:
-        """
-        Devuelve un diccionario con los valores de configuración canónicos
-        (claves de esquina y formato estandarizadas, índice entero de monitor).
-        """
+        """Devuelve un diccionario con todas las claves de configuración canónicas."""
         pref_fmt_key = "cm360" if self.segmented_copy_format.get() == t("settings.format_cm360") else "ingame"
 
         try:
-            sec_val = int(self.entry_auto_close_sec.get().strip() or "8")
+            sec_val = max(1, int(self.entry_auto_close_sec.get().strip() or "8"))
         except ValueError:
             sec_val = 8
 
@@ -340,7 +472,7 @@ class SettingsTab(ctk.CTkFrame):
         }
 
     def load_values(self, config_data: Dict[str, Any]):
-        """Carga los valores de configuración en los widgets del formulario."""
+        """Carga los valores de configuración en los controles del formulario."""
         current_lang = get_i18n().language
         self.menu_language.set("English (EN)" if current_lang == "en" else "Español (ES)")
 
@@ -348,7 +480,9 @@ class SettingsTab(ctk.CTkFrame):
         self.switch_auto_copy.select() if auto_copy else self.switch_auto_copy.deselect()
 
         pref_fmt = config_data.get("preferred_copy_format", "cm360")
-        self.segmented_copy_format.set(t("settings.format_cm360") if pref_fmt == "cm360" else t("settings.format_ingame"))
+        self.segmented_copy_format.set(
+            t("settings.format_cm360") if pref_fmt == "cm360" else t("settings.format_ingame")
+        )
 
         early_notify = config_data.get("notify_early_transition", True)
         self.switch_early_notify.select() if early_notify else self.switch_early_notify.deselect()
@@ -380,7 +514,7 @@ class SettingsTab(ctk.CTkFrame):
             "top_right": t("settings.corner_top_right"),
             "top_left": t("settings.corner_top_left"),
             "bottom_right": t("settings.corner_bottom_right"),
-            "bottom_left": t("settings.corner_bottom_left")
+            "bottom_left": t("settings.corner_bottom_left"),
         }
         self.menu_corner.set(mapping.get(corner_key, t("settings.corner_top_right")))
 
@@ -395,11 +529,20 @@ class SettingsTab(ctk.CTkFrame):
 
     def show_reset_confirmation(self, message: str):
         """Muestra una confirmación temporal de restablecimiento de coordenadas."""
-        self.lbl_reset_status.configure(text=message, text_color="#9ECE6A")
-        self.after(2000, lambda: self.lbl_reset_status.configure(text=""))
+        self.lbl_reset_status.configure(text=message, text_color=COLORS["success"])
+
+        def clear_msg():
+            if self.winfo_exists() and self.lbl_reset_status.winfo_exists():
+                self.lbl_reset_status.configure(text="")
+
+        self.after(2000, clear_msg)
 
     def retranslate(self, saved_corner: str = "top_right", preferred_copy_format: str = "cm360"):
-        """Actualiza todos los textos de la pestaña según el idioma activo."""
+        """Actualiza todos los textos de la vista según el idioma activo."""
+        self.lbl_view_title.configure(text=t("settings.view_title"))
+        self.lbl_sec_clipboard.configure(text=t("settings.section_clipboard"))
+        self.lbl_sec_overlay.configure(text=t("settings.section_overlay"))
+
         self.lbl_lang.configure(text=t("settings.language_label"))
         current_lang = get_i18n().language
         self.menu_language.set("English (EN)" if current_lang == "en" else "Español (ES)")
@@ -407,7 +550,9 @@ class SettingsTab(ctk.CTkFrame):
         self.switch_auto_copy.configure(text=t("settings.auto_copy_switch"))
         self.lbl_format.configure(text=t("settings.copy_format_label"))
         self.segmented_copy_format.configure(values=[t("settings.format_cm360"), t("settings.format_ingame")])
-        self.segmented_copy_format.set(t("settings.format_ingame") if preferred_copy_format == "ingame" else t("settings.format_cm360"))
+        self.segmented_copy_format.set(
+            t("settings.format_ingame") if preferred_copy_format == "ingame" else t("settings.format_cm360")
+        )
 
         self.switch_early_notify.configure(text=t("settings.early_notify_switch"))
         self.switch_auto_close.configure(text=t("settings.auto_close_switch"))
@@ -419,7 +564,7 @@ class SettingsTab(ctk.CTkFrame):
             t("settings.corner_top_right"),
             t("settings.corner_top_left"),
             t("settings.corner_bottom_right"),
-            t("settings.corner_bottom_left")
+            t("settings.corner_bottom_left"),
         ]
         self.menu_corner.configure(values=corner_opts)
         self.update_corner_menu(saved_corner)

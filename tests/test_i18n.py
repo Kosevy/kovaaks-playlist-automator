@@ -57,7 +57,7 @@ class TestI18n(unittest.TestCase):
         # Probar inglés
         self.i18n.set_language("en")
         self.assertEqual(self.i18n.language, "en")
-        self.assertEqual(t("tabs.generator"), "⚡ Playlist Generator")
+        self.assertEqual(t("tabs.generator"), "Playlist Generator")
 
         delta_en = t("overlays.delta_points", delta="350.0")
         self.assertEqual(delta_en, "+350.0 pts")

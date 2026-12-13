@@ -3,6 +3,7 @@
 env/
 venv/
 ENV/
+.agents/
 
 # Python cache & artifacts
 __pycache__/
@@ -16,6 +17,7 @@ config.json
 .env
 .env.*
 *.local
+DESIGN.md
 
 # Local helper scripts
 kovaaks_updater.py

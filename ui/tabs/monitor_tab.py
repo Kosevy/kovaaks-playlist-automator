@@ -1,171 +1,307 @@
-from typing import Optional, Callable
+import tkinter as tk
+from typing import Optional, Callable, List
 import customtkinter as ctk
+
 from core.i18n import t
+from ui.theme import (
+    COLORS,
+    RADII,
+    ui_font,
+    mono_font,
+    create_divider,
+    write_readonly_textbox,
+)
 
 
 class MonitorTab(ctk.CTkFrame):
     """
-    Pestaña de Monitoreo en Vivo de KPA.
-    Muestra el estado de ejecución de KovaaK's, estado del monitor,
-    tarjeta de sesión activa (escenario, repeticiones, sensibilidad recomendada)
-    y el feed de actividad en tiempo real.
-    Totalmente desacoplada de KovaaksDetector y BenchmarkTracker.
+    Vista de Monitoreo de Sesión en Vivo.
+    Muestra indicadores geométricos del proceso KovaaK's y estado del monitor,
+    tarjeta de telemetría activa con 5 segmentos discretos de repeticiones,
+    lectura tabular de sensibilidad y stream de eventos de solo lectura.
     """
 
     def __init__(
         self,
-        parent: ctk.CTkFrame,
+        parent: ctk.CTkBaseClass,
         on_toggle_monitor_clicked: Optional[Callable[[], None]] = None,
         on_sync_bench_clicked: Optional[Callable[[], None]] = None,
+        on_copy_active_sens: Optional[Callable[[], None]] = None,
         **kwargs
     ):
         super().__init__(parent, fg_color="transparent", **kwargs)
 
         self.on_toggle_monitor_clicked = on_toggle_monitor_clicked
         self.on_sync_bench_clicked = on_sync_bench_clicked
+        self.on_copy_active_sens = on_copy_active_sens
 
         self._current_reps = 0
         self._target_reps = 5
         self._current_scenario_name: Optional[str] = None
+        self.rep_pips: List[ctk.CTkFrame] = []
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
         self._build_ui()
 
+    def _create_dot(self, parent: ctk.CTkFrame, color: str) -> tuple[tk.Canvas, int]:
+        canvas = tk.Canvas(
+            parent,
+            width=10,
+            height=10,
+            bg=COLORS["bg_surface"],
+            highlightthickness=0,
+        )
+        oval_id = canvas.create_oval(1, 1, 9, 9, fill=color, outline="")
+        return canvas, oval_id
+
     def _build_ui(self):
-        # 1. Tarjeta: Estado del Sistema en Tiempo Real
-        status_card = ctk.CTkFrame(
-            self,
-            corner_radius=10,
-            fg_color="#181926",
-            border_width=1,
-            border_color="#2A2E3D"
-        )
-        status_card.grid(row=0, column=0, padx=10, pady=8, sticky="ew")
-        status_card.grid_columnconfigure(2, weight=1)
+        # Row 0: Título + acciones directas
+        header_row = ctk.CTkFrame(self, fg_color="transparent")
+        header_row.grid(row=0, column=0, pady=(0, 12), sticky="ew")
+        header_row.grid_columnconfigure(0, weight=1)
 
-        self.lbl_game_status = ctk.CTkLabel(
-            status_card,
-            text=t("monitor.game_not_found"),
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="#565F89"
+        self.lbl_view_title = ctk.CTkLabel(
+            header_row,
+            text=t("monitor.view_title"),
+            font=ui_font(18, "bold"),
+            text_color=COLORS["text_primary"],
+            anchor="w",
         )
-        self.lbl_game_status.grid(row=0, column=0, padx=15, pady=10, sticky="w")
+        self.lbl_view_title.grid(row=0, column=0, sticky="w")
 
-        self.lbl_monitor_state = ctk.CTkLabel(
-            status_card,
-            text=t("monitor.state_active"),
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="#9ECE6A"
-        )
-        self.lbl_monitor_state.grid(row=0, column=1, padx=15, pady=10, sticky="w")
-
-        # Botones de control del monitor
-        btn_box = ctk.CTkFrame(status_card, fg_color="transparent")
-        btn_box.grid(row=0, column=2, padx=15, pady=10, sticky="e")
+        btn_box = ctk.CTkFrame(header_row, fg_color="transparent")
+        btn_box.grid(row=0, column=1, sticky="e")
 
         self.btn_toggle_monitor = ctk.CTkButton(
             btn_box,
             text=t("monitor.btn_pause"),
-            width=120,
-            height=30,
-            corner_radius=6,
-            fg_color="#3B4261",
-            hover_color="#565F89",
-            command=self._handle_toggle_monitor
+            width=132,
+            height=32,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            hover_color=COLORS["bg_hover"],
+            border_width=1,
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
+            cursor="hand2",
+            command=self._handle_toggle_monitor,
         )
-        self.btn_toggle_monitor.pack(side="left", padx=4)
+        self.btn_toggle_monitor.pack(side="left", padx=(0, 8))
 
         self.btn_sync_bench = ctk.CTkButton(
             btn_box,
             text=t("monitor.btn_sync"),
-            width=130,
-            height=30,
-            corner_radius=6,
-            fg_color="#24283B",
-            hover_color="#3B4261",
-            command=self._handle_sync_bench
-        )
-        self.btn_sync_bench.pack(side="left", padx=4)
-
-        # 2. Tarjeta: Escenario y Sesión Activa
-        session_card = ctk.CTkFrame(
-            self,
-            corner_radius=10,
-            fg_color="#181926",
+            width=138,
+            height=32,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_elevated"],
+            hover_color=COLORS["bg_hover"],
             border_width=1,
-            border_color="#2A2E3D"
+            border_color=COLORS["border_control"],
+            text_color=COLORS["text_primary"],
+            font=ui_font(12, "bold"),
+            cursor="hand2",
+            command=self._handle_sync_bench,
         )
-        session_card.grid(row=1, column=0, padx=10, pady=4, sticky="ew")
-        session_card.grid_columnconfigure(1, weight=1)
+        self.btn_sync_bench.pack(side="left")
 
-        self.lbl_s_title = ctk.CTkLabel(session_card, text=t("monitor.active_scenario_title"), font=ctk.CTkFont(weight="bold"))
-        self.lbl_s_title.grid(row=0, column=0, padx=15, pady=(10, 4), sticky="w")
+        # Row 1: Superficie Única de Telemetría Activa (sin tarjetas anidadas)
+        session_surface = ctk.CTkFrame(
+            self,
+            corner_radius=RADII["surface"],
+            fg_color=COLORS["bg_surface"],
+            border_width=1,
+            border_color=COLORS["border_subtle"],
+        )
+        session_surface.grid(row=1, column=0, pady=(0, 12), sticky="ew")
+        session_surface.grid_columnconfigure(0, weight=1)
+
+        # Franja superior de estado del proceso y listener
+        status_strip = ctk.CTkFrame(session_surface, fg_color="transparent")
+        status_strip.grid(row=0, column=0, padx=16, pady=(12, 10), sticky="ew")
+
+        self.game_dot_canvas, self._game_dot_id = self._create_dot(status_strip, COLORS["text_muted"])
+        self.game_dot_canvas.pack(side="left", padx=(0, 8))
+
+        self.lbl_game_status = ctk.CTkLabel(
+            status_strip,
+            text=t("monitor.game_not_found"),
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_muted"],
+        )
+        self.lbl_game_status.pack(side="left", padx=(0, 24))
+
+        self.mon_dot_canvas, self._mon_dot_id = self._create_dot(status_strip, COLORS["success"])
+        self.mon_dot_canvas.pack(side="left", padx=(0, 8))
+
+        self.lbl_monitor_state = ctk.CTkLabel(
+            status_strip,
+            text=t("monitor.state_active"),
+            font=ui_font(12, "bold"),
+            text_color=COLORS["success"],
+        )
+        self.lbl_monitor_state.pack(side="left")
+
+        d1 = create_divider(session_surface, pack=False)
+        d1.grid(row=1, column=0, sticky="ew")
+
+        # Bloque central: Escenario Activo vs Sensibilidad Recomendada
+        telemetry_row = ctk.CTkFrame(session_surface, fg_color="transparent")
+        telemetry_row.grid(row=2, column=0, padx=16, pady=14, sticky="ew")
+        telemetry_row.grid_columnconfigure(0, weight=1)
+
+        left_col = ctk.CTkFrame(telemetry_row, fg_color="transparent")
+        left_col.grid(row=0, column=0, padx=(0, 16), sticky="nw")
+
+        self.lbl_s_title = ctk.CTkLabel(
+            left_col,
+            text=t("monitor.active_scenario_title"),
+            font=ui_font(11),
+            text_color=COLORS["text_muted"],
+            anchor="w",
+        )
+        self.lbl_s_title.pack(anchor="w", pady=(0, 3))
 
         self.lbl_active_scenario = ctk.CTkLabel(
-            session_card,
+            left_col,
             text=t("monitor.no_active_scenario"),
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color="#7AA2F7"
+            font=ui_font(16, "bold"),
+            text_color=COLORS["text_primary"],
+            wraplength=420,
+            justify="left",
+            anchor="w",
         )
-        self.lbl_active_scenario.grid(row=0, column=1, padx=15, pady=(10, 4), sticky="w")
+        self.lbl_active_scenario.pack(anchor="w")
 
-        self.lbl_r_title = ctk.CTkLabel(session_card, text=t("monitor.reps_title"), font=ctk.CTkFont(weight="bold"))
-        self.lbl_r_title.grid(row=1, column=0, padx=15, pady=4, sticky="w")
+        right_col = ctk.CTkFrame(telemetry_row, fg_color="transparent")
+        right_col.grid(row=0, column=1, sticky="ne")
 
-        rep_box = ctk.CTkFrame(session_card, fg_color="transparent")
-        rep_box.grid(row=1, column=1, padx=15, pady=4, sticky="ew")
-
-        self.lbl_active_reps = ctk.CTkLabel(
-            rep_box,
-            text=t("monitor.reps_count", current=0, target=5),
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="#FFFFFF"
+        self.lbl_sens_title = ctk.CTkLabel(
+            right_col,
+            text=t("monitor.sens_title"),
+            font=ui_font(11),
+            text_color=COLORS["text_muted"],
+            anchor="e",
         )
-        self.lbl_active_reps.pack(side="left", padx=(0, 10))
+        self.lbl_sens_title.pack(anchor="e", pady=(0, 3))
 
-        self.prog_reps = ctk.CTkProgressBar(rep_box, width=180, height=10, corner_radius=5)
-        self.prog_reps.pack(side="left")
-        self.prog_reps.set(0.0)
-
-        self.lbl_sens_title = ctk.CTkLabel(session_card, text=t("monitor.sens_title"), font=ctk.CTkFont(weight="bold"))
-        self.lbl_sens_title.grid(row=2, column=0, padx=15, pady=(4, 10), sticky="w")
+        sens_val_row = ctk.CTkFrame(right_col, fg_color="transparent")
+        sens_val_row.pack(anchor="e")
 
         self.lbl_active_sens = ctk.CTkLabel(
-            session_card,
+            sens_val_row,
             text="N/A",
-            font=ctk.CTkFont(size=12),
-            text_color="#9AA5CE"
+            font=mono_font(14, "bold"),
+            text_color=COLORS["accent"],
+            anchor="e",
         )
-        self.lbl_active_sens.grid(row=2, column=1, padx=15, pady=(4, 10), sticky="w")
+        self.lbl_active_sens.pack(side="left")
 
-        # 3. Tarjeta: Feed de Registro en Tiempo Real
-        feed_frame = ctk.CTkFrame(
-            self,
-            corner_radius=10,
-            fg_color="#181926",
-            border_width=1,
-            border_color="#2A2E3D"
+        if self.on_copy_active_sens is not None:
+            self.btn_copy_sens = ctk.CTkButton(
+                sens_val_row,
+                text=t("generator.copy_short"),
+                width=60,
+                height=24,
+                corner_radius=5,
+                fg_color=COLORS["bg_elevated"],
+                hover_color=COLORS["bg_hover"],
+                border_width=1,
+                border_color=COLORS["border_control"],
+                text_color=COLORS["text_primary"],
+                font=ui_font(11, "bold"),
+                cursor="hand2",
+                command=self._handle_copy_sens,
+            )
+            self.btn_copy_sens.pack(side="left", padx=(8, 0))
+        else:
+            self.btn_copy_sens = None
+
+        d2 = create_divider(session_surface, pack=False)
+        d2.grid(row=3, column=0, sticky="ew")
+
+        # Franja inferior: Repeticiones + 5 pips discretos
+        reps_row = ctk.CTkFrame(session_surface, fg_color="transparent")
+        reps_row.grid(row=4, column=0, padx=16, pady=(10, 14), sticky="ew")
+        reps_row.grid_columnconfigure(1, weight=1)
+
+        self.lbl_r_title = ctk.CTkLabel(
+            reps_row,
+            text=t("monitor.reps_title"),
+            font=ui_font(12, "bold"),
+            text_color=COLORS["text_secondary"],
         )
-        feed_frame.grid(row=2, column=0, padx=10, pady=(6, 10), sticky="nsew")
-        feed_frame.grid_columnconfigure(0, weight=1)
-        feed_frame.grid_rowconfigure(1, weight=1)
+        self.lbl_r_title.grid(row=0, column=0, padx=(0, 12), sticky="w")
+
+        pips_box = ctk.CTkFrame(reps_row, fg_color="transparent")
+        pips_box.grid(row=0, column=1, sticky="w")
+
+        self.rep_pips = []
+        for idx in range(self._target_reps):
+            pip = ctk.CTkFrame(
+                pips_box,
+                width=42,
+                height=8,
+                corner_radius=3,
+                fg_color=COLORS["bg_elevated"],
+            )
+            pip.pack(side="left", padx=(0 if idx == 0 else 5, 0))
+            self.rep_pips.append(pip)
+
+        self.lbl_active_reps = ctk.CTkLabel(
+            reps_row,
+            text=t("monitor.reps_count", current=0, target=5),
+            font=mono_font(12, "bold"),
+            text_color=COLORS["text_primary"],
+        )
+        self.lbl_active_reps.grid(row=0, column=2, sticky="e")
+
+        # Row 2: Stream de Eventos en Tiempo Real (Solo lectura)
+        feed_surface = ctk.CTkFrame(
+            self,
+            corner_radius=RADII["surface"],
+            fg_color=COLORS["bg_surface"],
+            border_width=1,
+            border_color=COLORS["border_subtle"],
+        )
+        feed_surface.grid(row=2, column=0, sticky="nsew")
+        feed_surface.grid_columnconfigure(0, weight=1)
+        feed_surface.grid_rowconfigure(2, weight=1)
+
+        feed_header = ctk.CTkFrame(feed_surface, fg_color="transparent")
+        feed_header.grid(row=0, column=0, padx=16, pady=(10, 8), sticky="ew")
 
         self.lbl_feed = ctk.CTkLabel(
-            feed_frame,
+            feed_header,
             text=t("monitor.feed_title"),
-            font=ctk.CTkFont(size=12, weight="bold")
+            font=ui_font(13, "bold"),
+            text_color=COLORS["text_primary"],
         )
-        self.lbl_feed.grid(row=0, column=0, padx=15, pady=(8, 4), sticky="w")
+        self.lbl_feed.pack(side="left")
+
+        feed_div = create_divider(feed_surface, pack=False)
+        feed_div.grid(row=1, column=0, sticky="ew")
 
         self.textbox_monitor_log = ctk.CTkTextbox(
-            feed_frame,
-            font=ctk.CTkFont(family="Consolas", size=11),
+            feed_surface,
+            corner_radius=RADII["control"],
+            fg_color=COLORS["bg_input"],
+            text_color=COLORS["text_secondary"],
+            border_width=0,
+            font=mono_font(11),
             wrap="word",
-            corner_radius=8
+            state="disabled",
         )
-        self.textbox_monitor_log.grid(row=1, column=0, padx=12, pady=(4, 12), sticky="nsew")
+        self.textbox_monitor_log.grid(row=2, column=0, padx=12, pady=(8, 12), sticky="nsew")
+
+    def _update_rep_pips(self, rep_number: int, target: int):
+        fill_color = COLORS["success"] if rep_number >= target else COLORS["accent"]
+        for idx, pip in enumerate(self.rep_pips):
+            color = fill_color if idx < rep_number else COLORS["bg_elevated"]
+            pip.configure(fg_color=color)
 
     def _handle_toggle_monitor(self):
         if self.on_toggle_monitor_clicked:
@@ -175,62 +311,78 @@ class MonitorTab(ctk.CTkFrame):
         if self.on_sync_bench_clicked:
             self.on_sync_bench_clicked()
 
+    def _handle_copy_sens(self):
+        if self.on_copy_active_sens:
+            self.on_copy_active_sens()
+
     def retranslate(self, is_monitoring: bool, is_game_running: bool, current_scenario: Optional[str] = None):
-        """Actualiza todos los textos de la pestaña según el idioma activo."""
+        """Actualiza todos los textos de la vista según el idioma activo."""
+        self.lbl_view_title.configure(text=t("monitor.view_title"))
         self.lbl_s_title.configure(text=t("monitor.active_scenario_title"))
         self.lbl_r_title.configure(text=t("monitor.reps_title"))
         self.lbl_sens_title.configure(text=t("monitor.sens_title"))
         self.lbl_feed.configure(text=t("monitor.feed_title"))
         self.btn_sync_bench.configure(text=t("monitor.btn_sync"))
+        if self.btn_copy_sens is not None:
+            self.btn_copy_sens.configure(text=t("generator.copy_short"))
 
-        btn_toggle_text = t("monitor.btn_pause") if is_monitoring else t("monitor.btn_resume")
-        self.btn_toggle_monitor.configure(text=btn_toggle_text)
-
-        state_text = t("monitor.state_active") if is_monitoring else t("monitor.state_paused")
-        state_color = "#9ECE6A" if is_monitoring else "#565F89"
-        self.lbl_monitor_state.configure(text=state_text, text_color=state_color)
-
-        game_text = t("monitor.game_running") if is_game_running else t("monitor.game_not_found")
-        game_color = "#9ECE6A" if is_game_running else "#565F89"
-        self.lbl_game_status.configure(text=game_text, text_color=game_color)
+        self.update_monitor_state(is_monitoring)
+        self.update_game_status(is_game_running)
 
         if not current_scenario:
             self.lbl_active_scenario.configure(text=t("monitor.no_active_scenario"))
-            self.lbl_active_reps.configure(text=t("monitor.reps_count", current=self._current_reps, target=self._target_reps))
-        else:
-            self.lbl_active_reps.configure(text=t("monitor.reps_count", current=self._current_reps, target=self._target_reps))
+        self.lbl_active_reps.configure(
+            text=t("monitor.reps_count", current=self._current_reps, target=self._target_reps)
+        )
 
     def update_game_status(self, is_running: bool):
-        """Actualiza el indicador visual del proceso KovaaK's."""
+        """Actualiza el indicador geométrico y texto del proceso KovaaK's."""
         game_text = t("monitor.game_running") if is_running else t("monitor.game_not_found")
-        game_color = "#9ECE6A" if is_running else "#565F89"
+        game_color = COLORS["success"] if is_running else COLORS["text_muted"]
+        self.game_dot_canvas.itemconfig(self._game_dot_id, fill=game_color)
         self.lbl_game_status.configure(text=game_text, text_color=game_color)
 
     def update_monitor_state(self, is_monitoring: bool):
-        """Actualiza el indicador visual de estado y botón de toggle del monitor."""
+        """Actualiza el indicador de estado y botón de pausa/inicio del monitor."""
         state_text = t("monitor.state_active") if is_monitoring else t("monitor.state_paused")
-        state_color = "#9ECE6A" if is_monitoring else "#565F89"
+        state_color = COLORS["success"] if is_monitoring else COLORS["text_muted"]
         btn_text = t("monitor.btn_pause") if is_monitoring else t("monitor.btn_resume")
-        btn_color = "#3B4261" if is_monitoring else "#3D59A1"
 
+        self.mon_dot_canvas.itemconfig(self._mon_dot_id, fill=state_color)
         self.lbl_monitor_state.configure(text=state_text, text_color=state_color)
-        self.btn_toggle_monitor.configure(text=btn_text, fg_color=btn_color)
+
+        if is_monitoring:
+            self.btn_toggle_monitor.configure(
+                text=btn_text,
+                fg_color=COLORS["bg_elevated"],
+                hover_color=COLORS["bg_hover"],
+                border_color=COLORS["border_control"],
+                text_color=COLORS["text_primary"],
+            )
+        else:
+            self.btn_toggle_monitor.configure(
+                text=btn_text,
+                fg_color=COLORS["accent"],
+                hover_color=COLORS["accent_hover"],
+                border_color=COLORS["accent"],
+                text_color=COLORS["accent_ink"],
+            )
 
     def update_rep_progress(self, rep_number: int, target: int = 5):
-        """Actualiza la barra y contador de repeticiones de la sesión activa."""
+        """Actualiza los 5 pips discretos y contador tabular de repeticiones."""
         self._current_reps = rep_number
         self._target_reps = target
         self.lbl_active_reps.configure(text=t("monitor.reps_count", current=rep_number, target=target))
-        self.prog_reps.set(min(1.0, rep_number / float(target)))
+        self._update_rep_pips(rep_number, target)
 
     def update_active_scenario(
         self,
         scenario_name: Optional[str],
         sens_text: Optional[str] = None,
         reps: int = 0,
-        target_reps: int = 5
+        target_reps: int = 5,
     ):
-        """Actualiza la información de la tarjeta de sesión activa."""
+        """Actualiza la tarjeta de telemetría de la sesión activa."""
         self._current_scenario_name = scenario_name
         self._current_reps = reps
         self._target_reps = target_reps
@@ -244,9 +396,8 @@ class MonitorTab(ctk.CTkFrame):
             self.lbl_active_sens.configure(text=sens_text)
 
         self.lbl_active_reps.configure(text=t("monitor.reps_count", current=reps, target=target_reps))
-        self.prog_reps.set(min(1.0, reps / float(target_reps)) if target_reps > 0 else 0.0)
+        self._update_rep_pips(reps, target_reps)
 
     def append_log(self, text: str):
-        """Agrega texto al feed de eventos del monitor y desplaza al final."""
-        self.textbox_monitor_log.insert("end", text)
-        self.textbox_monitor_log.see("end")
+        """Agrega texto al stream de eventos en modo solo lectura."""
+        write_readonly_textbox(self.textbox_monitor_log, text, clear=False)
