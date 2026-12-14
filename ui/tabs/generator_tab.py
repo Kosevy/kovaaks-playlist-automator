@@ -2,6 +2,7 @@ from typing import Optional, Callable, Dict, Any, List
 import customtkinter as ctk
 
 from core.i18n import t
+from ui.icons import get_icon
 from ui.theme import (
     COLORS,
     RADII,
@@ -150,7 +151,9 @@ class GeneratorTab(ctk.CTkFrame):
         self.btn_browse = ctk.CTkButton(
             dir_row,
             text=t("generator.browse_btn"),
-            width=96,
+            image=get_icon("folder", 14, COLORS["text_primary"]),
+            compound="left",
+            width=102,
             height=32,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
@@ -197,6 +200,8 @@ class GeneratorTab(ctk.CTkFrame):
         self.btn_generate = ctk.CTkButton(
             action_row,
             text=t("generator.generate_btn"),
+            image=get_icon("target", 15, COLORS["accent_ink"]),
+            compound="left",
             height=34,
             corner_radius=RADII["control"],
             fg_color=COLORS["accent"],
@@ -244,8 +249,15 @@ class GeneratorTab(ctk.CTkFrame):
         results_div = create_divider(results_surface, pack=False)
         results_div.grid(row=1, column=0, sticky="ew")
 
-        self.scenarios_container = ctk.CTkFrame(results_surface, fg_color="transparent")
-        self.scenarios_container.grid(row=2, column=0, padx=16, pady=6, sticky="nsew")
+        self.scenarios_container = ctk.CTkScrollableFrame(
+            results_surface,
+            height=120,
+            fg_color="transparent",
+            corner_radius=0,
+            scrollbar_button_color=COLORS["border_control"],
+            scrollbar_button_hover_color=COLORS["bg_hover"],
+        )
+        self.scenarios_container.grid(row=2, column=0, padx=10, pady=(4, 8), sticky="nsew")
         self.scenarios_container.grid_columnconfigure(0, weight=1)
 
         self._render_empty_scenarios()
@@ -276,8 +288,10 @@ class GeneratorTab(ctk.CTkFrame):
         self.btn_open_folder = ctk.CTkButton(
             top_output_bar,
             text=t("generator.open_folder_btn"),
-            width=102,
-            height=24,
+            image=get_icon("folder", 13, COLORS["text_secondary"]),
+            compound="left",
+            width=112,
+            height=26,
             corner_radius=5,
             fg_color=COLORS["bg_elevated"],
             hover_color=COLORS["bg_hover"],
@@ -293,8 +307,10 @@ class GeneratorTab(ctk.CTkFrame):
         self.btn_clear = ctk.CTkButton(
             top_output_bar,
             text=t("generator.clear_btn"),
-            width=70,
-            height=24,
+            image=get_icon("trash", 13, COLORS["text_secondary"]),
+            compound="left",
+            width=82,
+            height=26,
             corner_radius=5,
             fg_color=COLORS["bg_elevated"],
             hover_color=COLORS["bg_hover"],
@@ -410,8 +426,10 @@ class GeneratorTab(ctk.CTkFrame):
             btn_copy = ctk.CTkButton(
                 row_frame,
                 text=t("generator.copy_short"),
-                width=68,
-                height=26,
+                image=get_icon("copy", 13, COLORS["text_primary"] if sens_val is not None else COLORS["text_muted"]),
+                compound="left",
+                width=78,
+                height=28,
                 corner_radius=5,
                 fg_color=COLORS["bg_elevated"],
                 hover_color=COLORS["bg_hover"],
@@ -443,6 +461,7 @@ class GeneratorTab(ctk.CTkFrame):
         if button.winfo_exists():
             button.configure(
                 text=t("generator.copied_short"),
+                image=get_icon("check", 13, COLORS["success_ink"]),
                 fg_color=COLORS["success"],
                 border_color=COLORS["success"],
                 text_color=COLORS["success_ink"],
@@ -452,6 +471,7 @@ class GeneratorTab(ctk.CTkFrame):
                 if self.winfo_exists() and button.winfo_exists():
                     button.configure(
                         text=t("generator.copy_short"),
+                        image=get_icon("copy", 13, COLORS["text_primary"]),
                         fg_color=COLORS["bg_elevated"],
                         border_color=COLORS["border_control"],
                         text_color=COLORS["text_primary"],

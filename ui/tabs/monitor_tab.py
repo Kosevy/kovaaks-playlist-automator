@@ -3,6 +3,7 @@ from typing import Optional, Callable, List
 import customtkinter as ctk
 
 from core.i18n import t
+from ui.icons import get_icon
 from ui.theme import (
     COLORS,
     RADII,
@@ -77,7 +78,9 @@ class MonitorTab(ctk.CTkFrame):
         self.btn_toggle_monitor = ctk.CTkButton(
             btn_box,
             text=t("monitor.btn_pause"),
-            width=132,
+            image=get_icon("pause", 14, COLORS["text_primary"]),
+            compound="left",
+            width=142,
             height=32,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
@@ -94,7 +97,9 @@ class MonitorTab(ctk.CTkFrame):
         self.btn_sync_bench = ctk.CTkButton(
             btn_box,
             text=t("monitor.btn_sync"),
-            width=138,
+            image=get_icon("refresh", 14, COLORS["text_primary"]),
+            compound="left",
+            width=148,
             height=32,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
@@ -204,8 +209,10 @@ class MonitorTab(ctk.CTkFrame):
             self.btn_copy_sens = ctk.CTkButton(
                 sens_val_row,
                 text=t("generator.copy_short"),
-                width=60,
-                height=24,
+                image=get_icon("copy", 13, COLORS["text_primary"]),
+                compound="left",
+                width=74,
+                height=26,
                 corner_radius=5,
                 fg_color=COLORS["bg_elevated"],
                 hover_color=COLORS["bg_hover"],
@@ -354,6 +361,7 @@ class MonitorTab(ctk.CTkFrame):
         if is_monitoring:
             self.btn_toggle_monitor.configure(
                 text=btn_text,
+                image=get_icon("pause", 14, COLORS["text_primary"]),
                 fg_color=COLORS["bg_elevated"],
                 hover_color=COLORS["bg_hover"],
                 border_color=COLORS["border_control"],
@@ -362,6 +370,7 @@ class MonitorTab(ctk.CTkFrame):
         else:
             self.btn_toggle_monitor.configure(
                 text=btn_text,
+                image=get_icon("play", 14, COLORS["accent_ink"]),
                 fg_color=COLORS["accent"],
                 hover_color=COLORS["accent_hover"],
                 border_color=COLORS["accent"],

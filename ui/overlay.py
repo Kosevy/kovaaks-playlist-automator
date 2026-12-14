@@ -7,6 +7,7 @@ import customtkinter as ctk
 
 from core.benchmark_tracker import HighscoreResult
 from core.i18n import t
+from ui.icons import get_icon
 from ui.theme import (
     COLORS,
     RADII,
@@ -168,10 +169,105 @@ def calculate_corner_position(
     return x, y
 
 
-def apply_win32_overlay_styles(window: ctk.CTkToplevel, x: int, y: int, width: int, height: int):
+def get_window_physical_rect(window: tk.Misc) -> Optional[tuple[int, int, int, int]]:
+    """Retorna (left, top, width, height) reales en pantalla de una ventana Tkinter."""
+    if not window or not window.winfo_exists():
+        return None
+    try:
+        window.update_idletasks()
+        user32 = ctypes.windll.user32
+        os_hwnd = user32.GetAncestor(window.winfo_id(), GA_ROOT) or window.winfo_id()
+        rect = RECT()
+        if user32.GetWindowRect(os_hwnd, ctypes.byref(rect)):
+            w = rect.right - rect.left
+            h = rect.bottom - rect.top
+            if w > 10 and h > 10:
+                return int(rect.left), int(rect.top), int(w), int(h)
+    except Exception:
+        pass
+    try:
+        return (
+            int(window.winfo_rootx()),
+            int(window.winfo_rooty()),
+            int(window.winfo_width()),
+            int(window.winfo_height()),
+        )
+    except Exception:
+        return None
+
+
+def resolve_non_overlapping_position(
+    monitor_index: int = 0,
+    width: int = 392,
+    height: int = 204,
+    corner: str = "top_right",
+    custom_coords: Optional[tuple[int, int]] = None,
+    occupied_rect: Optional[tuple[int, int, int, int]] = None,
+    gap: int = 12,
+    y_offset: int = 0,
+) -> tuple[int, int]:
+    """
+    Calcula coordenadas (X, Y) garantizando cero solapamiento con occupied_rect.
+    Evalúa primero el Slot 0 base; si está libre (incluso si el hermano está en Slot 1),
+    ocupa Slot 0 para evitar el solapamiento recursivo al alternar overlays.
+    """
+    if occupied_rect is None:
+        return calculate_corner_position(
+            monitor_index=monitor_index,
+            width=width,
+            height=height,
+            corner=corner,
+            custom_coords=custom_coords,
+            y_offset=y_offset,
+        )
+
+    monitors = get_system_monitors()
+    idx = max(0, min(len(monitors) - 1, monitor_index))
+    m = monitors[idx]
+
+    bx, by = calculate_corner_position(
+        monitor_index=monitor_index,
+        width=width,
+        height=height,
+        corner=corner,
+        custom_coords=custom_coords,
+        y_offset=0,
+    )
+
+    ox, oy, ow, oh = occupied_rect
+    overlaps = not (
+        bx + width + gap <= ox
+        or ox + ow + gap <= bx
+        or by + height + gap <= oy
+        or oy + oh + gap <= by
+    )
+
+    if not overlaps:
+        return int(bx), int(by)
+
+    if custom_coords is None and corner in ("bottom_left", "bottom_right"):
+        cand_y = oy - height - gap
+        if cand_y < m["top"] + 12:
+            cand_y = oy + oh + gap
+    else:
+        cand_y = oy + oh + gap
+        if cand_y + height > m["bottom"] - 20:
+            cand_y = max(m["top"] + 12, oy - height - gap)
+
+    return int(bx), int(cand_y)
+
+
+def apply_win32_overlay_styles(
+    window: ctk.CTkToplevel,
+    x: int,
+    y: int,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+):
     """
     Aplica estilos Win32 para garantizar que la ventana flote por encima de juegos (HWND_TOPMOST)
-    y no robe el foco de entrada del ratón ni del teclado (WS_EX_NOACTIVATE).
+    y no robe el foco de entrada del ratón ni del teclado (WS_EX_NOACTIVATE),
+    preservando el tamaño escalado por DPI mediante SWP_NOSIZE.
     """
     try:
         window.attributes("-topmost", True)
@@ -195,13 +291,16 @@ def apply_win32_overlay_styles(window: ctk.CTkToplevel, x: int, y: int, width: i
             HWND_TOPMOST,
             int(x),
             int(y),
-            int(width),
-            int(height),
-            SWP_NOACTIVATE | SWP_SHOWWINDOW
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
         )
     except Exception:
         try:
-            window.geometry(f"{width}x{height}+{x}+{y}")
+            if width is not None and height is not None:
+                window.geometry(f"{width}x{height}+{x}+{y}")
+            else:
+                window.geometry(f"+{x}+{y}")
         except Exception:
             pass
 
@@ -229,6 +328,7 @@ class BaseOverlayWindow(ctk.CTkToplevel):
         monitor_index: int = 0,
         custom_coords: Optional[tuple[int, int]] = None,
         y_offset: int = 0,
+        occupied_rect: Optional[tuple[int, int, int, int]] = None,
         on_position_changed: Optional[Callable[[int, int], None]] = None
     ):
         super().__init__(parent)
@@ -249,17 +349,7 @@ class BaseOverlayWindow(ctk.CTkToplevel):
         self.overrideredirect(True)
         self.configure(fg_color=COLORS["bg_canvas"])
 
-        pos_x, pos_y = calculate_corner_position(
-            monitor_index=monitor_index,
-            width=width,
-            height=height,
-            corner=corner,
-            custom_coords=custom_coords,
-            y_offset=y_offset
-        )
-        self.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
-
-        # Superficie única Obsidian Telemetry (sin bordes morados ni tarjetas anidadas)
+        # Superficie única Obsidian Telemetry
         self.outer_frame = ctk.CTkFrame(
             self,
             corner_radius=RADII["overlay"],
@@ -269,15 +359,45 @@ class BaseOverlayWindow(ctk.CTkToplevel):
         )
         self.outer_frame.pack(fill="both", expand=True, padx=2, pady=2)
 
-        apply_win32_overlay_styles(self, pos_x, pos_y, width, height)
-
         self.bind("<Enter>", self._on_mouse_enter)
         self.bind("<Leave>", self._on_mouse_leave)
 
         self._make_draggable(self)
         self._make_draggable(self.outer_frame)
 
+        # Construir UI antes de medir altura real para evitar recortes en botones inferiores
         self._build_ui()
+        self.update_idletasks()
+
+        try:
+            scaling = float(ctk.ScalingTracker.get_window_scaling(self))
+        except Exception:
+            scaling = 1.0
+        scaling = max(1.0, scaling)
+
+        req_h_logical = int(round((self.outer_frame.winfo_reqheight() + 8) / scaling))
+        final_h = max(height, req_h_logical)
+        self.height = final_h
+
+        self.geometry(f"{width}x{final_h}+0+0")
+        self.update_idletasks()
+
+        phys = get_window_physical_rect(self)
+        actual_w = phys[2] if phys else int(round(width * scaling))
+        actual_h = phys[3] if phys else int(round(final_h * scaling))
+
+        pos_x, pos_y = resolve_non_overlapping_position(
+            monitor_index=monitor_index,
+            width=actual_w,
+            height=actual_h,
+            corner=corner,
+            custom_coords=custom_coords,
+            occupied_rect=occupied_rect,
+            y_offset=y_offset,
+        )
+
+        self.geometry(f"{width}x{final_h}+{pos_x}+{pos_y}")
+        apply_win32_overlay_styles(self, pos_x, pos_y, width, final_h)
 
         if self.auto_close:
             self._start_countdown()
@@ -487,6 +607,7 @@ class SensOverlayWindow(BaseOverlayWindow):
         custom_coords: Optional[tuple[int, int]] = None,
         y_offset: int = 0,
         is_early: bool = False,
+        occupied_rect: Optional[tuple[int, int, int, int]] = None,
         on_position_changed: Optional[Callable[[int, int], None]] = None
     ):
         # Asignar atributos ANTES de super().__init__ porque invoca _build_ui()
@@ -501,14 +622,15 @@ class SensOverlayWindow(BaseOverlayWindow):
 
         super().__init__(
             parent=parent,
-            width=388,
-            height=192 if not auto_close else 210,
+            width=392,
+            height=204 if not auto_close else 224,
             auto_close=auto_close,
             auto_close_seconds=auto_close_seconds,
             corner=corner,
             monitor_index=monitor_index,
             custom_coords=custom_coords,
             y_offset=y_offset,
+            occupied_rect=occupied_rect,
             on_position_changed=on_position_changed
         )
 
@@ -522,6 +644,7 @@ class SensOverlayWindow(BaseOverlayWindow):
         lbl_scenario = ctk.CTkLabel(
             self.outer_frame,
             text=truncate_text(self.scenario_name, 42),
+            height=22,
             font=ui_font(14, "bold"),
             text_color=COLORS["text_primary"],
             anchor="w"
@@ -541,6 +664,7 @@ class SensOverlayWindow(BaseOverlayWindow):
         lbl_cm_val = ctk.CTkLabel(
             cm_box,
             text=f"{self.cm360_val}",
+            height=26,
             font=mono_font(22, "bold"),
             text_color=COLORS["accent"]
         )
@@ -550,6 +674,7 @@ class SensOverlayWindow(BaseOverlayWindow):
         lbl_cm_unit = ctk.CTkLabel(
             cm_box,
             text="cm/360",
+            height=20,
             font=ui_font(12, "bold"),
             text_color=COLORS["text_secondary"]
         )
@@ -564,6 +689,7 @@ class SensOverlayWindow(BaseOverlayWindow):
             lbl_ingame_val = ctk.CTkLabel(
                 ingame_box,
                 text=f"{self.ingame_sens_val}",
+                height=20,
                 font=mono_font(13, "bold"),
                 text_color=COLORS["text_primary"],
                 anchor="e"
@@ -574,6 +700,7 @@ class SensOverlayWindow(BaseOverlayWindow):
             lbl_scale = ctk.CTkLabel(
                 ingame_box,
                 text=f"{truncate_text(self.scale_name, 16)} · {self.dpi} DPI",
+                height=18,
                 font=ui_font(11),
                 text_color=COLORS["text_muted"],
                 anchor="e"
@@ -583,9 +710,9 @@ class SensOverlayWindow(BaseOverlayWindow):
 
         create_divider(self.outer_frame, padx=16, pady=(0, 8))
 
-        # Fila inferior: estado de portapapeles y botón táctil
+        # Fila inferior: estado de portapapeles y botón táctil sin recorte
         action_bar = ctk.CTkFrame(self.outer_frame, fg_color="transparent")
-        action_bar.pack(fill="x", padx=16, pady=(0, 10))
+        action_bar.pack(fill="x", padx=16, pady=(0, 12))
         self._make_draggable(action_bar)
 
         status_text = t("overlays.copy_status_copied") if self.auto_copied else t("overlays.copy_status_ready")
@@ -593,6 +720,7 @@ class SensOverlayWindow(BaseOverlayWindow):
         self.lbl_status = ctk.CTkLabel(
             action_bar,
             text=status_text,
+            height=20,
             font=ui_font(11),
             text_color=status_color
         )
@@ -602,8 +730,10 @@ class SensOverlayWindow(BaseOverlayWindow):
         self.btn_copy = ctk.CTkButton(
             action_bar,
             text=t("overlays.copy_btn"),
-            width=82,
-            height=28,
+            image=get_icon("copy", 14, COLORS["text_primary"]),
+            compound="left",
+            width=92,
+            height=30,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
             hover_color=COLORS["bg_hover"],
@@ -634,6 +764,7 @@ class SensOverlayWindow(BaseOverlayWindow):
 
         self.btn_copy.configure(
             text=t("overlays.copied_btn"),
+            image=get_icon("check", 14, COLORS["success_ink"]),
             fg_color=COLORS["success"],
             border_color=COLORS["success"],
             text_color=COLORS["success_ink"]
@@ -647,6 +778,7 @@ class SensOverlayWindow(BaseOverlayWindow):
             if self.winfo_exists() and hasattr(self, "btn_copy") and self.btn_copy.winfo_exists():
                 self.btn_copy.configure(
                     text=t("overlays.copy_btn"),
+                    image=get_icon("copy", 14, COLORS["text_primary"]),
                     fg_color=COLORS["bg_elevated"],
                     border_color=COLORS["border_control"],
                     text_color=COLORS["text_primary"]
@@ -671,6 +803,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         monitor_index: int = 0,
         custom_coords: Optional[tuple[int, int]] = None,
         y_offset: int = 0,
+        occupied_rect: Optional[tuple[int, int, int, int]] = None,
         on_position_changed: Optional[Callable[[int, int], None]] = None
     ):
         # Asignar atributos ANTES de super().__init__ porque invoca _build_ui()
@@ -678,14 +811,15 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
 
         super().__init__(
             parent=parent,
-            width=428,
-            height=258 if not auto_close else 276,
+            width=432,
+            height=260 if not auto_close else 280,
             auto_close=auto_close,
             auto_close_seconds=auto_close_seconds,
             corner=corner,
             monitor_index=monitor_index,
             custom_coords=custom_coords,
             y_offset=y_offset,
+            occupied_rect=occupied_rect,
             on_position_changed=on_position_changed
         )
 
@@ -698,6 +832,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         lbl_scenario = ctk.CTkLabel(
             self.outer_frame,
             text=truncate_text(self.result.scenario_name, 46),
+            height=22,
             font=ui_font(14, "bold"),
             text_color=COLORS["text_primary"],
             anchor="w"
@@ -714,6 +849,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         lbl_score_flow = ctk.CTkLabel(
             score_row,
             text=score_text,
+            height=24,
             font=mono_font(17, "bold"),
             text_color=COLORS["text_primary"]
         )
@@ -731,6 +867,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         lbl_delta = ctk.CTkLabel(
             delta_pill,
             text=t("overlays.delta_points", delta=f"{self.result.delta_score:,.1f}"),
+            height=18,
             font=mono_font(12, "bold"),
             text_color=COLORS["success"]
         )
@@ -752,6 +889,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
                 pct=self.result.pct_to_next_rank,
                 next_rank=self.result.next_rank_name
             ),
+            height=18,
             font=ui_font(11, "bold"),
             text_color=self.result.current_rank_color,
             anchor="w"
@@ -774,7 +912,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
 
         # Métricas inferiores
         bottom_metrics = ctk.CTkFrame(self.outer_frame, fg_color="transparent")
-        bottom_metrics.pack(fill="x", padx=16, pady=(8, 8))
+        bottom_metrics.pack(fill="x", padx=16, pady=(8, 10))
         self._make_draggable(bottom_metrics)
 
         if self.result.points_to_next_rank > 0:
@@ -789,6 +927,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         lbl_remaining = ctk.CTkLabel(
             bottom_metrics,
             text=rem_text,
+            height=18,
             font=ui_font(11),
             text_color=COLORS["text_secondary"]
         )
@@ -798,6 +937,7 @@ class HighscoreOverlayWindow(BaseOverlayWindow):
         lbl_overall = ctk.CTkLabel(
             bottom_metrics,
             text=t("overlays.overall_progress", pct=self.result.overall_progress_pct),
+            height=18,
             font=mono_font(11, "bold"),
             text_color=COLORS["accent"]
         )

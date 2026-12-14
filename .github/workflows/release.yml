@@ -31,23 +31,39 @@ jobs:
       - name: Verify compilation (py_compile)
         shell: bash
         run: |
-          python -m py_compile main.py core/*.py ui/*.py ui/tabs/*.py tests/*.py
+          python -m py_compile main.py core/*.py ui/*.py ui/tabs/*.py tests/*.py scripts/*.py
 
       - name: Run Core Logic Unit Tests Gate
         run: |
-          python -m unittest tests/test_core_logic.py -v
+          python -m unittest tests/test_core_logic.py tests/test_overlay.py -v
 
-      - name: Build portable Windows package (--onedir) with PyInstaller
+      - name: Build Windows Installer (Inno Setup) and Portable ZIP (--onedir)
         run: |
-          pyinstaller --noconfirm --clean --onedir --windowed --collect-all customtkinter --version-file version_info.txt --name "KPA-Windows-x64" main.py
+          pyinstaller --noconfirm --clean --onedir --windowed --collect-all customtkinter --icon=assets/kpa.ico --add-data "assets;assets" --version-file version_info.txt --name "KPA-Windows-x64" main.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc installer/kpa_setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType File -Path "dist/KPA-Windows-x64/.portable" -Force | Out-Null
           Compress-Archive -Path "dist/KPA-Windows-x64" -DestinationPath "dist/KPA-Windows-x64-portable.zip" -Force
-          $hash = (Get-FileHash -Algorithm SHA256 "dist/KPA-Windows-x64-portable.zip").Hash.ToLower()
-          "$hash  KPA-Windows-x64-portable.zip" | Out-File -Encoding ascii "dist/SHA256SUMS.txt"
+
+          $setupHash = (Get-FileHash -Algorithm SHA256 "dist/KPA-Setup-x64.exe").Hash.ToLower()
+          $zipHash = (Get-FileHash -Algorithm SHA256 "dist/KPA-Windows-x64-portable.zip").Hash.ToLower()
+          @(
+            "$setupHash  KPA-Setup-x64.exe"
+            "$zipHash  KPA-Windows-x64-portable.zip"
+          ) | Out-File -Encoding ascii "dist/SHA256SUMS.txt"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            dist/KPA-Setup-x64.exe
             dist/KPA-Windows-x64-portable.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true

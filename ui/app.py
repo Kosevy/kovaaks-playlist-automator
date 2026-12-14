@@ -6,7 +6,7 @@ from typing import Dict, Any, Optional, Tuple
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 
-from core.config import ConfigManager
+from core.config import ConfigManager, get_resource_path
 from core.extractor import extract_steam_id
 from core.benchmark_resolver import BenchmarkResolver
 from core.api_client import KovaaksApiClient
@@ -14,10 +14,17 @@ from core.playlist_service import PlaylistService
 from core.kovaaks_detector import KovaaksDetector
 from core.benchmark_tracker import BenchmarkTracker, HighscoreResult
 from core.game_monitor import GameMonitor
+from core.process_metrics import ProcessMetricsReader
 from core.i18n import t, get_i18n, detect_system_language
-from ui.overlay import SensOverlayWindow, HighscoreOverlayWindow, get_system_monitors
+from ui.overlay import (
+    SensOverlayWindow,
+    HighscoreOverlayWindow,
+    get_system_monitors,
+    get_window_physical_rect,
+)
 from ui.tabs import GeneratorTab, MonitorTab, SettingsTab
-from ui.theme import COLORS, RADII, ui_font, create_divider
+from ui.icons import get_icon, get_brand_mark
+from ui.theme import COLORS, RADII, ui_font, mono_font, create_divider
 
 
 class KPAApp(ctk.CTk):
@@ -40,17 +47,21 @@ class KPAApp(ctk.CTk):
 
         self.title(t("header.title"))
         self.geometry("960x760")
-        self.minsize(820, 680)
+        self.minsize(800, 620)
         self.configure(fg_color=COLORS["bg_canvas"])
+        self._apply_window_icon()
+        self.after(250, self._apply_window_icon)
 
         self.benchmark_resolver = BenchmarkResolver()
         self.api_client = KovaaksApiClient()
         self.playlist_service = PlaylistService()
         self.detector = KovaaksDetector(custom_playlist_dir=self.config_data.get("playlist_dir"))
         self.benchmark_tracker = BenchmarkTracker()
+        self.process_metrics = ProcessMetricsReader()
 
         self.active_sens_overlay: Optional[SensOverlayWindow] = None
         self.active_highscore_overlay: Optional[HighscoreOverlayWindow] = None
+        self._metrics_timer_id: Optional[str] = None
 
         self.game_monitor = GameMonitor(
             detector=self.detector,
@@ -89,6 +100,17 @@ class KPAApp(ctk.CTk):
             self.game_monitor.start()
 
         self._initial_benchmark_preload()
+        self._refresh_process_metrics()
+
+    def _apply_window_icon(self):
+        if not self.winfo_exists():
+            return
+        ico_path = get_resource_path(os.path.join("assets", "kpa.ico"))
+        if os.path.isfile(ico_path):
+            try:
+                self.iconbitmap(ico_path)
+            except Exception:
+                pass
 
     def _create_widgets(self):
         self.grid_rowconfigure(0, weight=1)
@@ -110,21 +132,38 @@ class KPAApp(ctk.CTk):
 
         # Identidad compacta de marca
         brand_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        brand_box.grid(row=0, column=0, padx=16, pady=(20, 14), sticky="ew")
+        brand_box.grid(row=0, column=0, padx=16, pady=(18, 14), sticky="ew")
+
+        brand_row = ctk.CTkFrame(brand_box, fg_color="transparent")
+        brand_row.pack(fill="x")
+
+        brand_img = get_brand_mark(26)
+        if brand_img is not None:
+            self.lbl_brand_mark = ctk.CTkLabel(
+                brand_row,
+                text="",
+                image=brand_img,
+                width=26,
+                height=26,
+            )
+            self.lbl_brand_mark.pack(side="left", padx=(0, 10))
+
+        brand_text_col = ctk.CTkFrame(brand_row, fg_color="transparent")
+        brand_text_col.pack(side="left", fill="x")
 
         self.lbl_brand = ctk.CTkLabel(
-            brand_box,
+            brand_text_col,
             text=t("header.brand"),
-            font=ui_font(20, "bold"),
+            font=ui_font(19, "bold"),
             text_color=COLORS["text_primary"],
             anchor="w",
         )
         self.lbl_brand.pack(anchor="w")
 
         self.lbl_product = ctk.CTkLabel(
-            brand_box,
+            brand_text_col,
             text=t("header.product"),
-            font=ui_font(12),
+            font=ui_font(11),
             text_color=COLORS["text_muted"],
             anchor="w",
         )
@@ -138,6 +177,11 @@ class KPAApp(ctk.CTk):
         nav_box.grid(row=2, column=0, padx=12, sticky="ew")
         nav_box.grid_columnconfigure(0, weight=1)
 
+        self._nav_icon_names = {
+            "generator": "target",
+            "monitor": "activity",
+            "settings": "sliders",
+        }
         nav_items = [
             ("generator", "tabs.generator"),
             ("monitor", "tabs.monitor"),
@@ -147,6 +191,8 @@ class KPAApp(ctk.CTk):
             btn = ctk.CTkButton(
                 nav_box,
                 text=t(i18n_key),
+                image=get_icon(self._nav_icon_names[key], 16, COLORS["text_secondary"]),
+                compound="left",
                 height=36,
                 corner_radius=RADII["control"],
                 anchor="w",
@@ -196,6 +242,15 @@ class KPAApp(ctk.CTk):
             anchor="w",
         )
         self.lbl_monitor_badge.pack(side="left", fill="x")
+
+        self.lbl_process_metrics = ctk.CTkLabel(
+            footer_box,
+            text="RAM -- MB · CPU 0.0%",
+            font=mono_font(10),
+            text_color=COLORS["text_muted"],
+            anchor="w",
+        )
+        self.lbl_process_metrics.pack(fill="x", pady=(0, 10))
 
         self.btn_lang_toggle = ctk.CTkSegmentedButton(
             footer_box,
@@ -264,17 +319,20 @@ class KPAApp(ctk.CTk):
         self.views[view_key].tkraise()
 
         for key, btn in self.nav_buttons.items():
+            icon_name = self._nav_icon_names.get(key)
             if key == view_key:
                 btn.configure(
                     fg_color=COLORS["accent_muted"],
                     hover_color=COLORS["accent_muted"],
                     text_color=COLORS["accent"],
+                    image=get_icon(icon_name, 16, COLORS["accent"]) if icon_name else None,
                 )
             else:
                 btn.configure(
                     fg_color="transparent",
                     hover_color=COLORS["bg_hover"],
                     text_color=COLORS["text_secondary"],
+                    image=get_icon(icon_name, 16, COLORS["text_secondary"]) if icon_name else None,
                 )
 
     def _get_monitor_display_names(self) -> list[str]:
@@ -293,10 +351,22 @@ class KPAApp(ctk.CTk):
                 return (int(x), int(y))
         return None
 
-    def _compute_overlay_y_offset(self, other_overlay: Optional[ctk.CTkToplevel]) -> int:
+    def _get_overlay_occupied_rect(
+        self, other_overlay: Optional[ctk.CTkToplevel]
+    ) -> Optional[Tuple[int, int, int, int]]:
         if other_overlay and other_overlay.winfo_exists():
-            return getattr(other_overlay, "height", 200) + 12
-        return 0
+            return get_window_physical_rect(other_overlay)
+        return None
+
+    def _refresh_process_metrics(self):
+        if not self.winfo_exists():
+            return
+        try:
+            if hasattr(self, "lbl_process_metrics") and self.lbl_process_metrics.winfo_exists():
+                self.lbl_process_metrics.configure(text=self.process_metrics.format_compact())
+        except Exception:
+            pass
+        self._metrics_timer_id = self.after(3000, self._refresh_process_metrics)
 
     def _copy_text_to_clipboard(self, text: str) -> bool:
         try:
@@ -349,7 +419,7 @@ class KPAApp(ctk.CTk):
             corner=self.config_data.get("overlay_corner", "top_right"),
             monitor_index=int(self.config_data.get("overlay_monitor", 0)),
             custom_coords=self._get_overlay_coords_or_none(),
-            y_offset=self._compute_overlay_y_offset(self.active_highscore_overlay),
+            occupied_rect=self._get_overlay_occupied_rect(self.active_highscore_overlay),
             is_early=is_early,
             on_position_changed=self._on_overlay_dragged,
         )
@@ -366,7 +436,7 @@ class KPAApp(ctk.CTk):
             corner=self.config_data.get("overlay_corner", "top_right"),
             monitor_index=int(self.config_data.get("overlay_monitor", 0)),
             custom_coords=self._get_overlay_coords_or_none(),
-            y_offset=self._compute_overlay_y_offset(self.active_sens_overlay),
+            occupied_rect=self._get_overlay_occupied_rect(self.active_sens_overlay),
             on_position_changed=self._on_overlay_dragged,
         )
 
@@ -550,6 +620,12 @@ class KPAApp(ctk.CTk):
 
     def _on_closing(self):
         self._save_current_values()
+        if self._metrics_timer_id:
+            try:
+                self.after_cancel(self._metrics_timer_id)
+            except Exception:
+                pass
+            self._metrics_timer_id = None
         if self.game_monitor:
             self.game_monitor.stop()
         if self.active_sens_overlay and self.active_sens_overlay.winfo_exists():

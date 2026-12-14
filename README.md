@@ -69,15 +69,24 @@ KPA/
 │   ├── extractor.py          # Regex extractors and input parsing
 │   ├── game_monitor.py       # Real-time KovaaK's session and log monitor
 │   ├── kovaaks_detector.py   # Install directory discovery, user settings & sens converter
-│   └── playlist_service.py   # Continuous score computation, fallback logic & JSON generation
+│   ├── playlist_service.py   # Continuous score computation, fallback logic & JSON generation
+│   └── process_metrics.py    # Lightweight Win32/POSIX RAM & CPU telemetry reader
+├── assets/
+│   ├── kpa.ico               # Multi-resolution Windows app & installer icon
+│   └── kpa_mark.png          # High-res Obsidian Telemetry brand mark
+├── installer/
+│   └── kpa_setup.iss         # Inno Setup 6 single-file Windows installer script
+├── scripts/
+│   └── generate_brand_assets.py # Reproducible Pillow icon & brand mark generator
 ├── ui/
 │   ├── __init__.py
 │   ├── app.py                # Main Sidebar App Shell & orchestrator (Obsidian Telemetry)
+│   ├── icons.py              # Supersampled vector UI icon renderer & cache
 │   ├── overlay.py            # Non-intrusive Win32 Topmost & No-Activate Tactical HUD Overlays
 │   ├── theme.py              # Design tokens, Segoe UI / Consolas fonts & widget helpers
 │   └── tabs/                 # Modular UI view components
 │       ├── __init__.py
-│       ├── generator_tab.py  # Playlist generator form, 5-scenario weakness table & log
+│       ├── generator_tab.py  # Playlist generator form, scrollable weakness table & log
 │       ├── monitor_tab.py    # Real-time game status, discrete rep pips & live feed
 │       └── settings_tab.py   # Scrollable settings, HUD preferences & overlay preview
 ├── tests/
@@ -86,13 +95,13 @@ KPA/
 │   ├── test_benchmark_tracker.py # Unit tests for benchmark progress and highscore evaluation
 │   ├── test_game_monitor.py      # Unit tests for log parsing and transition triggers
 │   ├── test_kovaaks_detector.py  # Unit tests for paths, DPI, and sensitivity math
-│   ├── test_overlay.py           # Unit tests for overlay geometry and monitors
+│   ├── test_overlay.py           # Unit tests for overlay geometry, monitors & recursive non-overlap
 │   ├── test_pipeline.py          # End-to-end integration test with live endpoints
 │   └── test_unit.py              # Unit tests for extractors, sanitizer, and resolvers
 ├── .github/
 │   └── workflows/
 │       ├── tests.yml             # Ubuntu CI test workflow
-│       └── release.yml           # Automated Windows portable (--onedir) build & Release workflow
+│       └── release.yml           # Automated Windows Installer + Portable (--onedir) Release workflow
 ├── version_info.txt          # Windows PE version metadata for PyInstaller builds
 ├── requirements.txt
 ├── main.py                   # Application entry point
@@ -103,17 +112,22 @@ KPA/
 
 ## Installation & Download
 
-### Option 1: Standalone Portable Package (Recommended for Windows)
+### Option 1: Windows Installer — Single File (Recommended)
 
-No Python installation or command-line setup is required:
+No Python installation or manual extraction is required:
 
 1. Go to the [Releases](https://github.com/Kosevy/kovaaks-playlist-automator/releases) tab.
-2. Download `KPA-Windows-x64-portable.zip` (and optionally verify its checksum with `SHA256SUMS.txt`).
-3. Extract the `KPA-Windows-x64` folder anywhere on your PC and double-click `KPA-Windows-x64.exe` inside it. Your settings (`config.json`) and cache (`.benchmarks_cache.json`) are saved cleanly in that same folder.
+2. Download the single installer file `KPA-Setup-x64.exe` (and optionally verify it with `SHA256SUMS.txt`).
+3. Run `KPA-Setup-x64.exe` to install KPA cleanly under your user profile with Start Menu / Desktop shortcuts. Your `config.json` and EVXL cache are saved automatically inside `%APPDATA%\KPA`.
 
-> Distributed as a PyInstaller `--onedir` portable folder with Windows PE metadata for faster startup and to avoid runtime temp-unpacker false positives in Windows Defender.
+### Option 2: Standalone Portable ZIP
 
-### Option 2: Run from Source (Developers)
+1. Download `KPA-Windows-x64-portable.zip` from [Releases](https://github.com/Kosevy/kovaaks-playlist-automator/releases).
+2. Extract the `KPA-Windows-x64` folder anywhere on your PC and double-click `KPA-Windows-x64.exe`. In portable mode (`.portable` marker present), `config.json` and `.benchmarks_cache.json` remain inside the extracted folder.
+
+> Both distributions are built on PyInstaller `--onedir` + Windows PE metadata instead of `--onefile` self-extracting packers to ensure faster startup and avoid Windows Defender heuristic false positives.
+
+### Option 3: Run from Source (Developers)
 
 #### 1. Set Up Virtual Environment & Dependencies
 

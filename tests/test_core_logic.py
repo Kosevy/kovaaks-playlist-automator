@@ -9,7 +9,8 @@ from core.playlist_service import PlaylistService, sanitize_filename, resolve_un
 from core.benchmark_tracker import BenchmarkTracker, HighscoreResult
 from core.kovaaks_detector import KovaaksDetector
 from core.extractor import extract_steam_id
-from core.config import get_app_base_dir
+from core.config import get_app_base_dir, get_resource_path, get_user_data_dir
+from core.process_metrics import ProcessMetricsReader
 
 
 class TestCoreLogic(unittest.TestCase):
@@ -286,6 +287,60 @@ class TestCoreLogic(unittest.TestCase):
             content = f.read()
         compile(content, "version_info.txt", "eval")
         self.assertIn("KPA-Windows-x64.exe", content)
+
+    def test_get_resource_path_and_user_data_dir(self):
+        """8. Resolución de recursos _MEIPASS y directorio de datos portátil vs instalado."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            meipass_dir = os.path.join(tmp_dir, "_internal")
+            os.makedirs(os.path.join(meipass_dir, "assets"), exist_ok=True)
+            ico_file = os.path.join(meipass_dir, "assets", "kpa.ico")
+            with open(ico_file, "wb") as f:
+                f.write(b"ICO")
+
+            exe_dir = os.path.join(tmp_dir, "AppDir")
+            os.makedirs(exe_dir, exist_ok=True)
+            mock_exe = os.path.join(exe_dir, "KPA-Windows-x64.exe")
+
+            # Recurso encontrado dentro de _MEIPASS en ejecución congelada
+            with patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "executable", mock_exe), \
+                 patch.object(sys, "_MEIPASS", meipass_dir, create=True):
+                self.assertEqual(get_resource_path(os.path.join("assets", "kpa.ico")), ico_file)
+
+                # Sin .portable ni config.json -> usa APPDATA\KPA
+                fake_appdata = os.path.join(tmp_dir, "AppData")
+                with patch.dict(os.environ, {"APPDATA": fake_appdata}):
+                    self.assertEqual(get_user_data_dir(), os.path.join(fake_appdata, "KPA"))
+
+                # Con marcador .portable junto al .exe -> usa exe_dir
+                with open(os.path.join(exe_dir, ".portable"), "w", encoding="utf-8") as pf:
+                    pf.write("")
+                self.assertEqual(get_user_data_dir(), exe_dir)
+
+    def test_process_metrics_sample(self):
+        """9. Lectura de RAM y CPU del proceso actual sin dependencias externas."""
+        reader = ProcessMetricsReader()
+        sample = reader.sample()
+        self.assertIn("ram_mb", sample)
+        self.assertIn("cpu_pct", sample)
+        self.assertGreater(sample["ram_mb"], 0.0)
+        self.assertGreaterEqual(sample["cpu_pct"], 0.0)
+        compact = reader.format_compact()
+        self.assertIn("RAM ", compact)
+        self.assertIn("CPU ", compact)
+
+    def test_icon_generation_and_assets_exist(self):
+        """10. Existencia de assets/kpa.ico y renderizado vectorial headless de iconos."""
+        base_dir = get_app_base_dir()
+        self.assertTrue(os.path.isfile(os.path.join(base_dir, "assets", "kpa.ico")))
+        self.assertTrue(os.path.isfile(os.path.join(base_dir, "assets", "kpa_mark.png")))
+
+        from ui.icons import render_icon_pil, get_icon
+        pil_img = render_icon_pil("copy", size=14, color="#F3F5FA")
+        if pil_img is not None:
+            self.assertEqual(pil_img.size, (14, 14))
+            ctk_img = get_icon("copy", size=14, color="#F3F5FA")
+            self.assertIsNotNone(ctk_img)
 
 
 if __name__ == "__main__":

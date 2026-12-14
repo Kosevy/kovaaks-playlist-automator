@@ -2,6 +2,7 @@ from typing import Optional, Callable, Dict, Any, List
 import customtkinter as ctk
 
 from core.i18n import t, get_i18n
+from ui.icons import get_icon
 from ui.theme import (
     COLORS,
     RADII,
@@ -292,7 +293,9 @@ class SettingsTab(ctk.CTkFrame):
         self.btn_reset_pos = ctk.CTkButton(
             reset_box,
             text=t("settings.btn_reset_pos"),
-            width=165,
+            image=get_icon("rotate_ccw", 14, COLORS["text_primary"]),
+            compound="left",
+            width=175,
             height=30,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
@@ -380,6 +383,8 @@ class SettingsTab(ctk.CTkFrame):
         self.btn_test_sens = ctk.CTkButton(
             btn_test_box,
             text=t("settings.test_sens_btn"),
+            image=get_icon("layers", 14, COLORS["text_primary"]),
+            compound="left",
             height=34,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
@@ -396,6 +401,8 @@ class SettingsTab(ctk.CTkFrame):
         self.btn_test_high = ctk.CTkButton(
             btn_test_box,
             text=t("settings.test_high_btn"),
+            image=get_icon("layers", 14, COLORS["text_primary"]),
+            compound="left",
             height=34,
             corner_radius=RADII["control"],
             fg_color=COLORS["bg_elevated"],
